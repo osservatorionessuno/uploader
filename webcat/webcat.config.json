@@ -1,8 +1,11 @@
 {
-  "app": "https://github.com/osservatorionessuno/uploader",
   "version": "${VERSION_PLACEHOLDER}",
+  "origin": "https://upload.osservatorionessuno.org",
+  "source": "https://github.com/osservatorionessuno/uploader",
+  "artifact": "https://github.com/osservatorionessuno/uploader/releases/download/${version}/site-${version}.tar.gz",
+  "directory": "dist",
   "default_csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "default_index": "index.html",
-  "default_fallback": "/index.html",
+  "fallbacks": ["/index.html"],
   "extra_csp": {}
 }

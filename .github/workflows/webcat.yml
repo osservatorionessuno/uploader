@@ -1,10 +1,10 @@
 # Build the site from config.json and sign it for WEBCAT with Sigstore, using this workflow's
-# GitHub OIDC identity (no long-lived keys). Runs on version tags; the enrollment in
-# webcat/enrollment.json only trusts signatures made by this file on refs/tags/*, so a preview
-# build from a branch cannot produce a manifest the extension would accept.
+# GitHub OIDC identity (no long-lived keys). Runs on version tags; the enrollment, generated here,
+# only trusts signatures made by this file on refs/tags/*, so a preview build from a branch cannot
+# produce a manifest the extension would accept.
 #
-# Output: a GitHub release with site-<tag>.tar.gz (dist/ including .well-known/webcat/
-# {enrollment,manifest,bundle}.json) and the three JSON files as separate assets.
+# Output: a GitHub release with site-<tag>.tar.gz: dist/ with .well-known/webcat/ inside, which
+# holds the enrollment, the signed manifest, the bundle and the history of every release before it.
 name: Build and sign for WEBCAT
 
 on:
@@ -36,51 +36,33 @@ jobs:
           npm run build
 
       - name: Install WEBCAT CLI
-        run: npm install --global @freedomofpress/webcat-cli
+        run: npm install --global @freedomofpress/webcat-cli@1.0
 
       - name: Stamp the version into the WEBCAT config
         run: sed -i "s|\${VERSION_PLACEHOLDER}|${VERSION}|" webcat/webcat.config.json
 
-      - name: Generate the manifest
+      # This workflow's identity over the current Sigstore root. Its hash only moves when the root or
+      # the identity does; then, once the release is deployed, the chain must be told (see README).
+      - name: Enrollment
         run: |
           set -euo pipefail
-          webcat manifest generate --type sigstore \
-            --config webcat/webcat.config.json \
-            --directory dist \
-            --output manifest_unsigned.json
+          mkdir -p .well-known/webcat
+          webcat enrollment create --type sigstore --community-trusted-root --max-age 15552000 \
+            --issuer https://token.actions.githubusercontent.com \
+            --identity "^https://github.com/$GITHUB_REPOSITORY/.github/workflows/webcat.yml@refs/tags/" \
+            --claim 1.3.6.1.4.1.57264.1.11=github-hosted \
+            --claim "1.3.6.1.4.1.57264.1.12=https://github.com/$GITHUB_REPOSITORY" \
+            --claim '1.3.6.1.4.1.57264.1.14=^refs/tags/' \
+            --output .well-known/webcat/enrollment.json
 
-      - name: Get a GitHub OIDC token for Sigstore
-        id: oidc
-        run: |
-          set -euo pipefail
-          TOKEN="$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sigstore" | jq -r .value)"
-          echo "::add-mask::$TOKEN"
-          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
-
-      - name: Sign the manifest
-        run: |
-          set -euo pipefail
-          webcat manifest sign --type sigstore \
-            --input manifest_unsigned.json \
-            --output manifest.json \
-            --oidc-token "${{ steps.oidc.outputs.token }}"
-
-      # (`webcat manifest verify` only supports Sigsum enrollments; the extension verifies at runtime.)
-      - name: Bundle
-        run: webcat bundle create --enrollment webcat/enrollment.json --manifest manifest.json --output bundle.json
-
-      - name: Add the WEBCAT files to the site
-        run: |
-          set -euo pipefail
-          mkdir -p dist/.well-known/webcat
-          cp webcat/enrollment.json manifest.json bundle.json dist/.well-known/webcat/
-          tar -C dist -czf "site-${VERSION}.tar.gz" .
-
+      # Inherits the history from the archive of the release the site serves (the first time, from
+      # the bundle it serves, kept as bundle-prev.json while the chain records the new enrollment),
+      # generates and signs the manifest (Rekor v2, TSA timestamp), writes .well-known/webcat into
+      # dist/ and the archive.
       - name: Release
+        run: webcat release --type sigstore --config webcat/webcat.config.json
+
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release create "$VERSION" --title "$VERSION" --generate-notes \
-            "site-${VERSION}.tar.gz" webcat/enrollment.json manifest.json bundle.json
+        run: gh release create "$VERSION" --title "$VERSION" --generate-notes "site-${VERSION}.tar.gz"

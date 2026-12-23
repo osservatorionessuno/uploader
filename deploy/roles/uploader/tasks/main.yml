@@ -40,13 +40,20 @@
         chdir: "{{ uploader_src_dir }}"
         executable: /bin/bash
       changed_when: true
-    # The CLI cannot verify Sigstore bundles yet (the browser extension does, at runtime); what
-    # we can check is that the artifact carries this repo's enrollment and a manifest for it.
+    # Whether the archive is this repo's: the bundle embeds the enrollment, whose claims name the
+    # source repository, and the signed manifest. The extension verifies the signatures at runtime;
+    # `webcat site check <domain>` does the same against the deployed site.
     - name: Check the artifact carries this repo's enrollment and a signed manifest
       ansible.builtin.shell: |
         set -euo pipefail
-        cmp release/.well-known/webcat/enrollment.json webcat/enrollment.json
-        python3 -c 'import json,sys; m=json.load(open("release/.well-known/webcat/manifest.json")); sys.exit(0 if m.get("signatures") or m.get("signature") else "manifest is unsigned")'
+        python3 - <<'PY'
+        import json, sys
+        b = json.load(open("release/.well-known/webcat/bundle.json"))
+        if b["enrollment"]["claims"].get("1.3.6.1.4.1.57264.1.12") != "https://github.com/{{ uploader_release_repo }}":
+            sys.exit("the enrollment is not this repository's")
+        if not b.get("signatures"):
+            sys.exit("manifest is unsigned")
+        PY
       args:
         chdir: "{{ uploader_src_dir }}"
         executable: /bin/bash

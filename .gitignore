@@ -3,3 +3,5 @@ dist/
 release/
 .deploy-config.json
 deploy/secrets/
+.well-known/
+site-*.tar.gz

@@ -40,13 +40,16 @@ frontend on the controller from its variables (`deploy/playbook.yml` is an examp
 
 ## WEBCAT
 
-`.github/workflows/webcat.yml` builds the site on every `v*` tag, generates a
-[WEBCAT](https://webcat.tech/) manifest for it, signs the manifest with Sigstore
-using the workflow's GitHub OIDC identity, and publishes `dist/` with
-`.well-known/webcat/{enrollment,manifest,bundle}.json` as a GitHub release.
-`webcat/enrollment.json` trusts only signatures made by that workflow on tags of
-this repository; `webcat/webcat.config.json` declares the CSP the server must
-send. Deploy the release artifact, not a local build, on an enrolled origin.
+`.github/workflows/webcat.yml` builds the site on every `v*` tag and runs `webcat release` from
+[webcat-cli](https://github.com/freedomofpress/webcat-cli): the enrollment (this workflow's Sigstore
+identity on tags of this repository), the manifest signed with the workflow's GitHub OIDC identity,
+the bundle and the history of every earlier release, inherited from the archive the site serves,
+end up under `dist/.well-known/webcat/`, and `dist/` goes to the GitHub release as `site-<tag>.tar.gz`.
+`webcat/webcat.config.json` declares the CSP the server must send. Deploy the release artifact, not a
+local build, on an enrolled origin (`uploader_release` in the role). When a release changed the
+enrollment (a new Sigstore root or identity), run `webcat enrollment submit upload.osservatorionessuno.org`
+after deploying it, so the chain records the new hash; `webcat site check upload.osservatorionessuno.org`
+verifies the live site the way the extension does.
 
 ## License
 
